@@ -24,17 +24,9 @@
       </div>
     </div>
 
-    <div class="card" id="mainTabsCard">
-      <div class="tabs" style="display:flex; border-bottom:1px solid #374151; margin-bottom:16px;">
-        <button id="tabTopUpgrades" class="tab-btn" style="flex:1; padding:10px; background:none; border:none; border-bottom:2px solid #3b82f6; color:var(--text); cursor:pointer; font-weight:bold;"></button>
-        <button id="tabEasiest" class="tab-btn" style="flex:1; padding:10px; background:none; border:none; border-bottom:2px solid transparent; color:var(--muted); cursor:pointer; font-weight:bold;"></button>
-      </div>
-      <div id="tabContentTopUpgrades">
-        <div id="topUpgradesList"></div>
-      </div>
-      <div id="tabContentEasiest" style="display:none;">
-        <div id="recommendList"></div>
-      </div>
+    <div class="card" id="topUpgradesCard">
+      <h2 id="topUpgradesTitle"></h2>
+      <div id="topUpgradesList"></div>
     </div>
 
     <div class="card" id="openedCard" style="display:none;">
@@ -188,43 +180,6 @@
       }).join("");
     }
 
-    function renderRecommendations(items) {
-      if (!items || items.length === 0) return `<small class="muted">${t("Nothing found")}</small>`;
-      return items.map(x => {
-        const bonusesHtml = Object.entries(x.provides).map(([k, v]) => {
-          return `<span class="pill" style="margin-bottom:4px; display:inline-block;">${escapeHtml(t(k))}: +${escapeHtml(formatProvides(v))}</span>`;
-        }).join(" ");
-        
-        return `
-        <div class="card">
-          <div class="row" style="justify-content:space-between; align-items:flex-start;">
-            <div style="flex:1;"><b>${escapeHtml(t(x.collection_name))}</b></div>
-            <div style="text-align:right; max-width:60%;">${bonusesHtml}</div>
-          </div>
-          <div style="margin-top:10px;">
-            <small class="muted">${t("What is not met:")}</small>
-            <div style="margin-top:6px;">
-              ${x.missing.map(r => {
-                const imgName = r.name.toLowerCase().replace(/\s+/g, '_');
-                return `
-                <div class="card" style="margin:8px 0 0 0; display:flex; gap:12px; align-items:center;">
-                  <img src="/static/pics/${escapeHtml(imgName)}.png" style="width:64px; height:auto; border-radius:6px; object-fit:contain;" onerror="this.style.display='none'" />
-                  <div style="flex:1;">
-                    <div><b><span style="color: ${getRarityColor(r.rarity)};">${escapeHtml(t(r.rarity))}</span> ${escapeHtml(t(r.req_type))}: ${escapeHtml(t(r.name))}</b></div>
-                    <div style="margin-top:8px; display:flex; flex-wrap:wrap; gap:6px;">
-                      ${renderReqDiff(r)}
-                    </div>
-                  </div>
-                </div>
-                `;
-              }).join("")}
-            </div>
-          </div>
-        </div>
-        `;
-      }).join("");
-    }
-
     function renderTopUpgrades(items) {
       if (!items || items.length === 0) return `<small class="muted">${t("Nothing found")}</small>`;
       return items.map(x => {
@@ -316,11 +271,11 @@
       if (stats.length === 0) {
         document.getElementById("openedCard").style.display = "none";
         document.getElementById("missingCard").style.display = "none";
-        document.getElementById("mainTabsCard").style.display = "block";
+        document.getElementById("topUpgradesCard").style.display = "block";
         return;
       }
       
-      document.getElementById("mainTabsCard").style.display = "none";
+      document.getElementById("topUpgradesCard").style.display = "none";
       document.getElementById("openedCard").style.display = "block";
       document.getElementById("missingCard").style.display = "block";
 
@@ -410,12 +365,8 @@
       `).join("");
     }
 
-    async function loadRecommendations() {
-      const [recRes, topRes] = await Promise.all([
-        apiGet("/api/recommend"),
-        apiGet("/api/top_upgrades")
-      ]);
-      document.getElementById("recommendList").innerHTML = renderRecommendations(recRes);
+    async function loadTopUpgrades() {
+      const topRes = await apiGet("/api/top_upgrades");
       document.getElementById("topUpgradesList").innerHTML = renderTopUpgrades(topRes);
     }
 
@@ -429,30 +380,12 @@
       document.getElementById("fnd-opened-h2").textContent = t("Collections already unlocked");
       document.getElementById("fnd-missing-h2").textContent = t("Collections that give this stat but are not unlocked");
       
-      document.getElementById("tabTopUpgrades").textContent = t("Top 10 upgrades");
-      document.getElementById("tabEasiest").textContent = t("Easiest collections");
-
-      document.getElementById("tabTopUpgrades").onclick = () => {
-        document.getElementById("tabTopUpgrades").style.borderColor = "#3b82f6";
-        document.getElementById("tabTopUpgrades").style.color = "var(--text)";
-        document.getElementById("tabEasiest").style.borderColor = "transparent";
-        document.getElementById("tabEasiest").style.color = "var(--muted)";
-        document.getElementById("tabContentTopUpgrades").style.display = "block";
-      };
-
-      document.getElementById("tabEasiest").onclick = () => {
-        document.getElementById("tabEasiest").style.borderColor = "#3b82f6";
-        document.getElementById("tabEasiest").style.color = "var(--text)";
-        document.getElementById("tabTopUpgrades").style.borderColor = "transparent";
-        document.getElementById("tabTopUpgrades").style.color = "var(--muted)";
-        document.getElementById("tabContentEasiest").style.display = "block";
-        document.getElementById("tabContentTopUpgrades").style.display = "none";
-      };
+      document.getElementById("topUpgradesTitle").textContent = t("Top 10 upgrades");
 
       await loadStats();
-      await loadRecommendations();
+      await loadTopUpgrades();
       document.getElementById("go").onclick = run;
-      // Автоматически возвращать на рекомендации, если пользователь полностью стер стат
+      // Automatically return to Top 10 upgrades when the search input is cleared
       document.getElementById("stat").addEventListener("input", () => {
         if (!document.getElementById("stat").value.trim()) run();
       });

@@ -16,7 +16,7 @@
 
 ```text
 L2MColls/
-├── main.py              # FastAPI app, DB init/migration, Pydantic schemas, REST API, Finder/scoring logic
+├── main.py              # FastAPI app, DB init/migration, Pydantic schemas, REST API, Finder logic
 ├── app.db               # Static game data (classes, agathions, collections, collection_requirements)
 ├── owned.db             # Personal user progress (user_db.owned) — gitignored
 ├── run.bat              # Windows dev launcher
@@ -26,7 +26,7 @@ L2MColls/
     ├── index.html       # Route `/` — landing page
     ├── data.html        # Route `/data` — CRUD for classes/agathions/collections, full import/export, missing i18n check
     ├── inventory.html   # Route `/inventory` — owned checkboxes, upgrade levels, rarity bulk toggle, owned import/export
-    ├── finder.html      # Route `/finder` — multi-stat search, bonus sums, Top 10 upgrades & Easiest collections tabs
+    ├── finder.html      # Route `/finder` — multi-stat search, bonus sums, Top 10 upgrades panel
     ├── ru.json          # Russian translation dictionary (flat key -> value JSON)
     └── pics/*.png       # Item portraits (`<lowercase_underscore>.png`) and upgrade icons (`ascendN.png`, `elevateN.png`)
 ```
@@ -34,7 +34,7 @@ L2MColls/
 ### Routing, Tabs & Navigation
 - **Page routes (`main.py`):** `GET /`, `/data`, `/inventory`, `/finder` serve raw HTML via `FileResponse`; `/static/*` mounted via `StaticFiles`.
 - **Navigation:** Each page has `<div id="nav"></div>` populated by `await mountNav()` in `static/app.js`, which loads i18n, applies theme, and renders header links + theme/language toggles.
-- **Tabs:** Only `finder.html` uses client-side tabs (`#tabTopUpgrades` / `#tabEasiest`), shown when the stat search input is empty and hidden during stat search.
+- **Top 10 upgrades panel:** `finder.html` displays `#topUpgradesCard` when the stat search input is empty and hides it during stat search.
 
 ### State Management
 - **Persistent state:** SQLite (`app.db` + `owned.db`) is the source of truth; UI mutations call REST endpoints and re-fetch updated lists.
@@ -48,19 +48,13 @@ L2MColls/
 - **Meta/Stats/i18n:** `GET /api/meta`, `GET /api/stats`, `GET /api/missing_translations`
 - **Catalog CRUD:** `GET|POST /api/classes`, `PUT|DELETE /api/classes/{id}`; `GET|POST /api/agathions`, `PUT|DELETE /api/agathions/{id}`; `GET|POST /api/collections`, `PUT|DELETE /api/collections/{id}`; `POST /api/collections/{id}/requirements`; `DELETE /api/requirements/{req_row_id}`
 - **Inventory:** `GET|DELETE /api/owned`, `POST /api/owned/set`, `POST /api/owned/set_bulk`, `POST /api/owned/levels`
-- **Tracker/Recs:** `GET /api/finder?stat=<key>`, `GET /api/recommend`, `GET /api/top_upgrades`
+- **Tracker/Recs:** `GET /api/finder?stat=<key>`, `GET /api/top_upgrades`
 - **Import/Export:** `GET /api/export`, `POST /api/import`, `GET /api/export_owned`, `POST /api/import_owned`
 
 ### Tracker Calculation Logic
 - **Collection unlock:** Every row in `collection_requirements` must exist in `user_db.owned` and satisfy all `min_*` thresholds (`class_ascend`, `class_elevate` for `class`; `ag_meld`, `ag_elevate`, `ag_spiritualize` for `agathion`).
-- **Difficulty scoring (`/api/finder`, `/api/recommend`):**
-  - `RARITY_W`: `Common=1, Rare=10, Unique=100, Epic=1500, Legend=15000, Mythic=150000, Zenith=1000000`.
-  - `K_UP`: `Common=0.2, Rare=0.3, Unique=0.5, Epic=0.8, Legend=0.4, Mythic=0.5, Zenith=0.6`.
-  - `L_MULT`: `{1: 1.0, 2: 3.0, 3: 8.0}`; for `lvl > 3`: `8.0 + (lvl - 3) * 5.0`.
-  - Unowned item adds `RARITY_W[rarity] * 10`.
-  - Owned item missing levels adds `calc_upgrade_penalty(rarity, current, needed)` = `sum(w * k * L_MULT[lvl])` for `lvl` in `(current + 1 .. needed)` per unmet upgrade track.
-  - `/api/finder?stat=X` returns matching collections sorted by `(score, collection_name)`. Multi-stat search in `finder.html` fans out parallel `/api/finder` calls, merges by `collection_id`, re-sorts by `(missing.length, collection_name)`, splits into unlocked/missing, and aggregates flat/percent totals.
-  - `/api/recommend` returns top 10 locked non-empty collections sorted ascending by `score` with full `bonus` dict in `provides`.
+- **Finder (`/api/finder`):**
+  - `/api/finder?stat=X` returns matching collections sorted by `(len(missing), collection_name)` (unlocked collections first). Multi-stat search in `finder.html` fans out parallel `/api/finder` calls, merges by `collection_id`, re-sorts by `(missing.length, collection_name)`, splits into unlocked/missing, and aggregates flat/percent totals.
 - **Top 10 upgrades (`/api/top_upgrades`):**
   - Distance per requirement: unowned = `1 + sum(min_*)`; owned = `sum(max(0, min_* - have_*))`.
   - Collections with total distance `== 1` credit the single blocking action `(req_type, req_id, action)` where `action` is one of `"acquire"`, `"ascend"`, `"elevate"`, `"meld"`, `"elevate_ag"`, `"spiritualize"`.
