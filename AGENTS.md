@@ -141,6 +141,7 @@ Items are referenced by **canonical English `name`** (not numeric `id`). Exports
 - **Canonical English DB data:** Store class/agathion/collection/stat/rarity names in English and normalize with `normalize_name()` (trim + collapse internal whitespace). Translate only on display.
 - **JSON backward compatibility:** Do not break `version: 1` `ExportPayload` / `ExportOwnedPayload` schemas. Never rename or remove existing fields; any new fields must be optional with safe defaults. Preserve dual support for legacy scalar bonuses (`2.0`) and typed bonuses (`{"value": 2.0, "type": "flat"|"percent"}`) across backend and frontend.
 - **DB separation:** Never commit `owned.db` (or `-wal`/`-shm` files). Keep all inventory queries targeting `user_db.owned` via `Depends(get_db)`.
+- **Changelog updates:** Record all notable project changes in the current (topmost) version section of `CHANGELOG.md` using its existing sections (`Added`, `Fixed`, `Removed`, etc.) and bilingual format: `- **Category (Категория):** English summary / *Краткое описание на русском*`.
 - **Frontend & UI consistency:**
   - Keep vanilla HTML/JS/CSS without introducing build tools or frameworks unless requested.
   - Reuse `apiGet`, `apiSend`, `escapeHtml`, `t`, `getRarityColor`, and `mountNav` from `static/app.js`. Always escape dynamic values interpolated into `innerHTML` with `escapeHtml()`.
