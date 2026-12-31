@@ -124,12 +124,249 @@
     </div>
   </main>
 
+  <div id="entityColModal" class="l2m-modal-backdrop" style="display:none;" onclick="if(event.target === this) closeEntityModal()">
+    <div class="l2m-modal" role="dialog" aria-modal="true" aria-labelledby="entityModalTitle">
+      <div class="l2m-modal-header">
+        <div class="l2m-modal-title-wrap">
+          <h2 id="entityModalTitle" class="l2m-modal-title"></h2>
+          <span id="entityModalMeta" class="pill" style="margin-left:0;"></span>
+        </div>
+        <button type="button" id="entityModalClose" class="l2m-modal-close" onclick="closeEntityModal()">&times;</button>
+      </div>
+      <div id="entityModalBody" class="l2m-modal-body"></div>
+      <div class="l2m-modal-footer">
+        <button type="button" class="l2m-filter-btn active" data-filter="all" id="modalFilterAll" onclick="setEntityModalFilter('all')"></button>
+        <button type="button" class="l2m-filter-btn" data-filter="complete" id="modalFilterComplete" onclick="setEntityModalFilter('complete')"></button>
+        <button type="button" class="l2m-filter-btn" data-filter="incomplete" id="modalFilterIncomplete" onclick="setEntityModalFilter('incomplete')"></button>
+      </div>
+    </div>
+  </div>
+
   <script src="/static/app.js"></script>
   <script>
     // Local state for UI components: data caches and currently editing item trackers
     let metaCache = null;
-    let cache = { classes: [], agathions: [], reqs: [], collections: [], bonus: {} };
+    let cache = { classes: [], agathions: [], reqs: [], collections: [], bonus: {}, owned: new Map() };
     let editState = { classId: null, agId: null, colId: null };
+    let modalState = { reqType: null, reqId: null, filter: "all", expanded: new Set() };
+
+    function ownedKey(reqType, reqId) { return `${reqType}:${reqId}`; }
+
+    function countEntityCollections(reqType, reqId) {
+      let count = 0;
+      for (const c of cache.collections) {
+        if (c.requirements.some(r => r.req_type === reqType && r.req_id === reqId)) count++;
+      }
+      return count;
+    }
+
+    function getEntityInfo(reqType, reqId) {
+      const list = reqType === "class" ? cache.classes : cache.agathions;
+      return list.find(x => x.id === reqId) || null;
+    }
+
+    function isReqMet(req) {
+      const have = cache.owned.get(ownedKey(req.req_type, req.req_id));
+      if (!have) return false;
+      if (req.req_type === "class") {
+        return have.class_ascend >= req.min_class_ascend && have.class_elevate >= req.min_class_elevate;
+      }
+      return have.ag_meld >= req.min_ag_meld && have.ag_elevate >= req.min_ag_elevate && have.ag_spiritualize >= req.min_ag_spiritualize;
+    }
+
+    function formatBonusValue(v) {
+      if (typeof v === "object" && v !== null) {
+        return v.type === "percent" ? `${v.value}%` : `${v.value}`;
+      }
+      return `${v}`;
+    }
+
+    function formatCollectionBonusLine(bonus) {
+      const entries = Object.entries(bonus || {});
+      if (!entries.length) return t("none");
+      return entries.map(([stat, val]) => `${escapeHtml(t(stat))} +${escapeHtml(formatBonusValue(val))}`).join(", ");
+    }
+
+    function renderReqUpgradeBadges(req) {
+      const have = cache.owned.get(ownedKey(req.req_type, req.req_id));
+      const tracks = [];
+      if (req.req_type === "class") {
+        if (req.min_class_ascend > 0) tracks.push({ img: `ascend${req.min_class_ascend}.png`, short: "A", label: t("Ascend"), need: req.min_class_ascend, have: have ? have.class_ascend : 0 });
+        if (req.min_class_elevate > 0) tracks.push({ img: `elevate${req.min_class_elevate}.png`, short: "E", label: t("Elevate"), need: req.min_class_elevate, have: have ? have.class_elevate : 0 });
+      } else {
+        if (req.min_ag_meld > 0) tracks.push({ img: `meld${req.min_ag_meld}.png`, short: "M", label: t("Meld"), need: req.min_ag_meld, have: have ? have.ag_meld : 0 });
+        if (req.min_ag_elevate > 0) tracks.push({ img: `elevate${req.min_ag_elevate}.png`, short: "E", label: t("Elevate"), need: req.min_ag_elevate, have: have ? have.ag_elevate : 0 });
+        if (req.min_ag_spiritualize > 0) tracks.push({ img: `spiritualize${req.min_ag_spiritualize}.png`, short: "S", label: t("Spiritualize"), need: req.min_ag_spiritualize, have: have ? have.ag_spiritualize : 0 });
+      }
+      if (!tracks.length) return "";
+      return `<div class="l2m-req-badges">` + tracks.map(tr => {
+        const met = !!have && tr.have >= tr.need;
+        const tip = `${tr.label}: ${t("need")} ${tr.need}, ${t("have")} ${tr.have}`;
+        return `<span class="l2m-req-badge ${met ? "met" : "missing"}" title="${escapeHtml(tip)}">
+          <img src="/static/pics/${escapeHtml(tr.img)}" alt="${escapeHtml(tr.short)}" onerror="this.style.display='none'" />
+          <span>${tr.need}</span>
+        </span>`;
+      }).join("") + `</div>`;
+    }
+
+    function getEntityModalCollections() {
+      const list = [];
+      for (const c of cache.collections) {
+        if (!c.requirements.some(r => r.req_type === modalState.reqType && r.req_id === modalState.reqId)) continue;
+        const total = c.requirements.length;
+        const met = c.requirements.filter(isReqMet).length;
+        const complete = total > 0 && met === total;
+        list.push({ col: c, total, met, complete });
+      }
+      list.sort((a, b) => {
+        if (a.complete !== b.complete) return a.complete ? -1 : 1;
+        const missA = a.total - a.met;
+        const missB = b.total - b.met;
+        if (missA !== missB) return missA - missB;
+        return String(t(a.col.name)).localeCompare(String(t(b.col.name)), currentLang, { sensitivity: "base" });
+      });
+      return list;
+    }
+
+    function renderEntityModal() {
+      const modal = document.getElementById("entityColModal");
+      if (!modalState.reqType || modalState.reqId === null) {
+        modal.style.display = "none";
+        return;
+      }
+
+      const entity = getEntityInfo(modalState.reqType, modalState.reqId);
+      if (!entity) {
+        closeEntityModal();
+        return;
+      }
+
+      const titleEl = document.getElementById("entityModalTitle");
+      titleEl.textContent = t(entity.name);
+      titleEl.style.color = getRarityColor(entity.rarity) || "var(--link)";
+
+      const metaEl = document.getElementById("entityModalMeta");
+      metaEl.textContent = `${t(entity.rarity)} ${t(modalState.reqType)}`;
+      metaEl.style.color = getRarityColor(entity.rarity) || "var(--link)";
+
+      const allCols = getEntityModalCollections();
+      const completeCount = allCols.filter(x => x.complete).length;
+      const incompleteCount = allCols.length - completeCount;
+
+      document.getElementById("modalFilterAll").textContent = `${t("All")} (${allCols.length})`;
+      document.getElementById("modalFilterComplete").textContent = `${t("Complete")} (${completeCount})`;
+      document.getElementById("modalFilterIncomplete").textContent = `${t("Incomplete")} (${incompleteCount})`;
+
+      document.querySelectorAll(".l2m-filter-btn").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.filter === modalState.filter);
+      });
+
+      let visible = allCols;
+      if (modalState.filter === "complete") visible = allCols.filter(x => x.complete);
+      else if (modalState.filter === "incomplete") visible = allCols.filter(x => !x.complete);
+
+      const body = document.getElementById("entityModalBody");
+      if (!allCols.length) {
+        body.innerHTML = `<div style="padding:24px; text-align:center;"><small class="muted">${t("No collections for this item yet")}</small></div>`;
+        return;
+      }
+      if (!visible.length) {
+        body.innerHTML = `<div style="padding:24px; text-align:center;"><small class="muted">${t("Nothing found")}</small></div>`;
+        return;
+      }
+
+      const checkSvg = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"></circle><path d="M8 12.5l2.7 2.7 5.5-6"></path></svg>`;
+      const chevronSvg = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>`;
+
+      body.innerHTML = visible.map(({ col, total, met, complete }) => {
+        const expanded = modalState.expanded.has(col.id);
+        const statusHtml = complete
+          ? `<span class="l2m-col-check" title="${escapeHtml(t("Complete"))}">${checkSvg}</span>`
+          : `<span class="l2m-col-progress">${met}/${total}</span>`;
+
+        const tilesHtml = col.requirements.map(req => {
+          const info = getEntityInfo(req.req_type, req.req_id);
+          const rawName = info ? info.name : `#${req.req_id}`;
+          const rarity = info ? info.rarity : "Common";
+          const color = getRarityColor(rarity) || "#6b7280";
+          const imgName = rawName.toLowerCase().replace(/\s+/g, "_");
+          const reqMet = isReqMet(req);
+          const tip = `${t(rarity)} ${t(req.req_type)}: ${t(rawName)}`;
+
+          return `
+            <div class="l2m-req-tile ${reqMet ? "met" : "unmet"}" style="border-color:${color}88;" title="${escapeHtml(tip)}">
+              <div class="l2m-req-bg" style="background:linear-gradient(180deg, ${color}55 0%, ${color}1f 100%);"></div>
+              <img class="l2m-req-portrait" src="/static/pics/${escapeHtml(imgName)}.png" alt="${escapeHtml(t(rawName))}" onerror="this.style.display='none'" />
+              ${renderReqUpgradeBadges(req)}
+              <div class="l2m-req-caption">${escapeHtml(t(rawName))}</div>
+            </div>
+          `;
+        }).join("");
+
+        return `
+          <div class="l2m-col-item ${complete ? "complete" : "incomplete"} ${expanded ? "expanded" : ""}" id="modal-col-${col.id}">
+            <div class="l2m-col-header" onclick="toggleEntityModalCol(${col.id})">
+              <div class="l2m-col-header-main">
+                <div class="l2m-col-name">${escapeHtml(t(col.name))}</div>
+                <div class="l2m-col-bonus">${formatCollectionBonusLine(col.bonus)}</div>
+              </div>
+              <div class="l2m-col-status">
+                ${statusHtml}
+                <span class="l2m-col-chevron">${chevronSvg}</span>
+              </div>
+            </div>
+            <div class="l2m-col-details">
+              <div class="l2m-req-grid">${tilesHtml}</div>
+              <div class="l2m-col-actions">
+                <button type="button" onclick="editColFromModal(${col.id})">${t("Edit")}</button>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    window.openEntityCollections = (reqType, reqId) => {
+      modalState.reqType = reqType;
+      modalState.reqId = reqId;
+      modalState.filter = "all";
+      modalState.expanded = new Set();
+
+      const allCols = getEntityModalCollections();
+      if (allCols.length > 0) modalState.expanded.add(allCols[0].col.id);
+
+      document.getElementById("entityColModal").style.display = "flex";
+      document.body.style.overflow = "hidden";
+      renderEntityModal();
+    };
+
+    window.closeEntityModal = () => {
+      modalState.reqType = null;
+      modalState.reqId = null;
+      document.getElementById("entityColModal").style.display = "none";
+      document.body.style.overflow = "";
+    };
+
+    window.setEntityModalFilter = (filter) => {
+      modalState.filter = filter;
+      renderEntityModal();
+    };
+
+    window.toggleEntityModalCol = (colId) => {
+      if (modalState.expanded.has(colId)) modalState.expanded.delete(colId);
+      else modalState.expanded.add(colId);
+      const el = document.getElementById(`modal-col-${colId}`);
+      if (el) el.classList.toggle("expanded", modalState.expanded.has(colId));
+    };
+
+    window.editColFromModal = (colId) => {
+      closeEntityModal();
+      editCol(colId);
+    };
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && modalState.reqType) closeEntityModal();
+    });
 
     // Simple formatter for displaying requirement conditions
     function reqPreview(r) {
@@ -187,10 +424,15 @@
     // Prepares HTML structure for listing classes
     function renderClasses(items) {
       if (!items.length) return `<small class="muted">${t("Empty")}</small>`;
-      return items.map(i => `
-        <div class="row" style="justify-content:space-between; border:1px solid #1f2a37; border-radius:12px; padding:10px; margin-bottom:8px;">
-          <div>
-            ${escapeHtml(t(i.name))} <span class="pill">${escapeHtml(t(i.rarity))}</span> <span class="pill">#${i.id}</span>
+      return items.map(i => {
+        const colCount = countEntityCollections("class", i.id);
+        return `
+        <div class="row entity-row">
+          <div class="entity-row-info" onclick="openEntityCollections('class', ${i.id})" title="${escapeHtml(t("Collections"))}">
+            <span class="entity-name">${escapeHtml(t(i.name))}</span>
+            <span class="pill" style="color:${getRarityColor(i.rarity)};">${escapeHtml(t(i.rarity))}</span>
+            <span class="pill">#${i.id}</span>
+            <span class="pill col-count-pill ${colCount > 0 ? "has-cols" : ""}" title="${escapeHtml(t("Collections"))}">${colCount}</span>
             ${i.can_ascend ? `<span class="pill">${t("Ascend")}</span>` : ``}
             ${i.can_elevate ? `<span class="pill">${t("Elevate")}</span>` : ``}
           </div>
@@ -199,16 +441,22 @@
             <button onclick="delClass(${i.id})">${t("Delete")}</button>
           </div>
         </div>
-      `).join("");
+      `;
+      }).join("");
     }
 
     // Prepares HTML structure for listing agathions
     function renderAgathions(items) {
       if (!items.length) return `<small class="muted">${t("Empty")}</small>`;
-      return items.map(i => `
-        <div class="row" style="justify-content:space-between; border:1px solid #1f2a37; border-radius:12px; padding:10px; margin-bottom:8px;">
-          <div>
-            ${escapeHtml(t(i.name))} <span class="pill">${escapeHtml(t(i.rarity))}</span> <span class="pill">#${i.id}</span>
+      return items.map(i => {
+        const colCount = countEntityCollections("agathion", i.id);
+        return `
+        <div class="row entity-row">
+          <div class="entity-row-info" onclick="openEntityCollections('agathion', ${i.id})" title="${escapeHtml(t("Collections"))}">
+            <span class="entity-name">${escapeHtml(t(i.name))}</span>
+            <span class="pill" style="color:${getRarityColor(i.rarity)};">${escapeHtml(t(i.rarity))}</span>
+            <span class="pill">#${i.id}</span>
+            <span class="pill col-count-pill ${colCount > 0 ? "has-cols" : ""}" title="${escapeHtml(t("Collections"))}">${colCount}</span>
             ${i.can_meld ? `<span class="pill">${t("Meld")}</span>` : ``}
             ${i.can_elevate ? `<span class="pill">${t("Elevate")}</span>` : ``}
             ${i.can_spiritualize ? `<span class="pill">${t("Spiritualize")}</span>` : ``}
@@ -218,7 +466,8 @@
             <button onclick="delAg(${i.id})">${t("Delete")}</button>
           </div>
         </div>
-      `).join("");
+      `;
+      }).join("");
     }
 
     // UI search filter updaters
@@ -404,10 +653,13 @@
       cache.collections = await apiGet("/api/collections");
       document.getElementById("colNamesDatalist").innerHTML = cache.collections.map(c => `<option value="${escapeHtml(c.name)}"></option>`).join("");
       checkColName();
+      updateClassesView();
+      updateAgathionsView();
       renderCollectionsView();
+      if (modalState.reqType) renderEntityModal();
     }
 
-    // Refreshes the local component cache (classes, ags, options) from server
+    // Refreshes the local component cache (classes, ags, owned, options) from server
     async function refreshAll() {
       const prevClassRarity = document.getElementById("classRarity").value;
       const prevAgRarity = document.getElementById("agRarity").value;
@@ -419,15 +671,19 @@
       if (prevClassRarity) document.getElementById("classRarity").value = prevClassRarity;
       if (prevAgRarity) document.getElementById("agRarity").value = prevAgRarity;
 
-      cache.classes = await apiGet("/api/classes");
-      cache.agathions = await apiGet("/api/agathions");
+      const [classes, agathions, ownedRows, stats] = await Promise.all([
+        apiGet("/api/classes"),
+        apiGet("/api/agathions"),
+        apiGet("/api/owned"),
+        apiGet("/api/stats")
+      ]);
+      cache.classes = classes;
+      cache.agathions = agathions;
+      cache.owned.clear();
+      for (const r of ownedRows) cache.owned.set(ownedKey(r.req_type, r.req_id), r);
 
-      const stats = await apiGet("/api/stats");
       const dl = document.getElementById("statsDatalist");
       dl.innerHTML = stats.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(t(s))}</option>`).join("");
-
-      updateClassesView();
-      updateAgathionsView();
 
       await refreshReqIdOptions();
       await fetchCollections();
@@ -633,6 +889,7 @@ document.getElementById("checkMissingBtn").onclick = async () => {
       document.getElementById("searchClasses").placeholder = t("Search classes...");
       document.getElementById("searchAgathions").placeholder = t("Search agathions...");
       document.getElementById("searchCollections").placeholder = t("Search collections...");
+      document.getElementById("entityModalClose").setAttribute("aria-label", t("Close"));
 
       document.getElementById("searchClasses").oninput = updateClassesView;
       document.getElementById("searchAgathions").oninput = updateAgathionsView;

@@ -175,6 +175,11 @@
     "-- empty --": "-- пусто --",
     "No collections yet": "Коллекций пока нет",
     "none": "нет",
+    "All": "Все",
+    "Complete": "Завершённые",
+    "Incomplete": "Незавершённые",
+    "Close": "Закрыть",
+    "No collections for this item yet": "Для этого предмета пока нет коллекций",
 
     "_inventory_page_": "'My Inventory' page",
     "My Inventory": "Мой инвентарь",
