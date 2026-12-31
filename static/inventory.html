@@ -87,6 +87,32 @@
       for (const r of ownedRows) invCache.owned.set(ownedKey(r.req_type, r.req_id), r);
     }
 
+    // Rarity display order from highest to lowest (matches in-game sorting)
+    const RARITY_RANK = {
+      "Zenith": 0,
+      "Mythic": 1,
+      "Legend": 2,
+      "Epic": 3,
+      "Unique": 4,
+      "Rare": 5,
+      "Common": 6
+    };
+
+    // Sort owned items first (Zenith -> Common), then unowned (Zenith -> Common), then by localized name
+    function sortInventoryItems(typeVal, items) {
+      return [...items].sort((a, b) => {
+        const ownedA = invCache.owned.has(ownedKey(typeVal, a.id)) ? 0 : 1;
+        const ownedB = invCache.owned.has(ownedKey(typeVal, b.id)) ? 0 : 1;
+        if (ownedA !== ownedB) return ownedA - ownedB;
+
+        const rankA = RARITY_RANK[a.rarity] ?? 99;
+        const rankB = RARITY_RANK[b.rarity] ?? 99;
+        if (rankA !== rankB) return rankA - rankB;
+
+        return String(t(a.name)).localeCompare(String(t(b.name)), currentLang, { sensitivity: "base" });
+      });
+    }
+
     // Main render function for filtering items and drawing HTML cards
     function renderInventory() {
       const search = document.getElementById("invSearch").value.toLowerCase().trim();
@@ -109,8 +135,8 @@
         return true;
       };
 
-      const fClasses = invCache.classes.filter(c => filterFn("class", c));
-      const fAgs = invCache.agathions.filter(a => filterFn("agathion", a));
+      const fClasses = sortInventoryItems("class", invCache.classes.filter(c => filterFn("class", c)));
+      const fAgs = sortInventoryItems("agathion", invCache.agathions.filter(a => filterFn("agathion", a)));
 
       const clsEl = document.getElementById("ownedClasses");
       const agEl = document.getElementById("ownedAg");
